@@ -23,7 +23,7 @@ resource "cloudflare_ruleset" "origin_header" {
     enabled = true
   }
 
-  # The rotation script changes the value through the Cloudflare API.
+  # The rotation job changes the value through the Cloudflare API (NETWORK.md).
   lifecycle {
     ignore_changes = [rules]
   }

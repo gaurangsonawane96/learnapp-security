@@ -33,8 +33,8 @@ variable "ingress_target_group_arn" {
   default     = "arn:aws:elasticloadbalancing:eu-central-1:111122223333:targetgroup/k8s-ingress-nginx/0123456789abcdef"
 }
 
-# Set only at first creation. After that the rotation script owns the value
-# (see rotate-origin-secret.sh and lifecycle.ignore_changes).
+# Set only at first creation. After that the rotation job owns the value
+# (NETWORK.md "Rotating the header", and lifecycle.ignore_changes).
 variable "origin_verify_secret" {
   type        = string
   description = "Initial X-Origin-Verify value (openssl rand -hex 32), from Secrets Manager"

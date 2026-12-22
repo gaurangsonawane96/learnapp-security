@@ -93,7 +93,24 @@ Paths:
 - ALB listener rule forwards only when it matches; the listener's default action is a fixed 403.
 - ingress-nginx removes it before the app, so the app can't log or echo it.
 - If it leaks: the attacker still needs their own Cloudflare zone to use it, and the result is a WAF bypass – the same as today, not data access. You'd see it as ALB requests that Cloudflare never logged. Fix: rotate.
-- Rotation: the ALB accepts old **and** new during the change, then only new. A script does it and posts to Slack if any step fails (`rotate-origin-secret.sh`).
+- Rotation: see below.
+
+**Rotating the header (design, not built – no real environment to test it against)**
+
+A scheduled job (CI with an OIDC role, every 90 days, and at once on any suspicion of a leak or when someone with Cloudflare access leaves). The ALB rule can hold two values, which makes it zero-downtime:
+
+| Step | Action | Check before the next step |
+|---|---|---|
+| 1 | Read current value (OLD) from Secrets Manager | Cloudflare is really sending OLD (read back from the API) |
+| 2 | Generate NEW, store it as `AWSPENDING` | Stored first, so NEW isn't lost if the job dies |
+| 3 | ALB accepts OLD + NEW | Health checks through Cloudflare return 200 |
+| 4 | Cloudflare sends NEW | Read back from the API; wait ~60 s for all data centres |
+| 5 | ALB accepts only NEW | Health checks again – **this is the real test** |
+| 6 | NEW becomes `AWSCURRENT` | Post success to Slack |
+
+- The check in step 4 proves little: the ALB still accepts OLD, so requests pass either way. Only step 5 shows Cloudflare really switched.
+- On any failure: put the ALB back to OLD + NEW (safe state), stop, post the failed step to Slack.
+- Secrets never on a command line or in a Slack message; the Cloudflare token only has "Transform Rules: Edit" on this zone.
 
 **Rejected alternative 1 – Cloudflare Tunnel for the API too.** Strongest, but it puts `cloudflared` in front of all customer traffic (sizing, HA, a new failure point) at the same time as the WAF changes. Revisit once the API path is stable.
 
@@ -104,7 +121,7 @@ Paths:
 | File | What |
 |---|---|
 | `network/alb-sg.tf` | ALB: 443 only from Cloudflare ranges (read from the provider), egress only to the VPC. Blog VM: no inbound; egress only 7844 (tunnel) and 443. |
-| `network/origin-header.tf` | Transform rule that sets the header, SSL Full (strict) + TLS 1.2 minimum, ALB listener rule that checks it. The header value is ignored after creation – the rotation script owns it. |
+| `network/origin-header.tf` | Transform rule that sets the header, SSL Full (strict) + TLS 1.2 minimum, ALB listener rule that checks it. The header value is ignored after creation – the rotation job owns it. |
 | `network/tunnel-access.tf` | Two tunnels (admin in EKS, blog on the VM – separate so a stolen blog token can't serve admin), DNS records, Access apps and policies. |
 
 Not in Terraform here (owned elsewhere or a manual step):
