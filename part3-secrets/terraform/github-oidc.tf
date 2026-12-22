@@ -25,8 +25,10 @@ resource "aws_iam_role" "gha_push_orders_api" {
           StringEquals = {
             "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
             # Exact match, no wildcard: only jobs that run in the "production"
-            # environment of this repo. Environments have required reviewers and
-            # can only be used from main, so PRs and other branches get nothing.
+            # environment of this repo. That environment must have a deployment
+            # branch policy "main only" (GitHub repo settings), so PRs and other
+            # branches can't use it. No required reviewers: the image goes to
+            # staging; the human review is the promotion PR to production.
             "token.actions.githubusercontent.com:sub" = "repo:${var.github_repo}:environment:${var.github_environment}"
           }
         }

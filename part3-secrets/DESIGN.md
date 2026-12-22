@@ -45,7 +45,7 @@ flowchart LR
 ## How a secret reaches a pod
 
 1. The secret is defined in Terraform (name, KMS key, rotation). No value in Git. Generated values (DB passwords) are created by the rotation Lambda; nobody sees them.
-2. A namespaced `SecretStore` in `orders` authenticates to AWS **as the `orders-api` service account** (IRSA). That role can read only `prod/orders-api/*`.
+2. A namespaced `SecretStore` in `orders` authenticates to AWS **as the `orders-api` service account** (IRSA). That role can read only its own secret, `prod/orders-api/db` (KMS is limited to the `prod/orders-api/*` prefix).
 3. ESO copies the value into the Kubernetes Secret `orders-db` and re-checks every 5 minutes.
 4. Pods read it through `secretKeyRef` at start. When the Secret changes, Reloader does a rolling restart (details in ROTATION.md).
 
@@ -53,7 +53,7 @@ flowchart LR
 
 | Identity | Can do | Can't do |
 |---|---|---|
-| `orders-api` service account (used by ESO for this namespace) | Read `prod/orders-api/*`, decrypt with the orders key via Secrets Manager only | Read any other service's secrets |
+| `orders-api` service account (used by ESO for this namespace) | Read `prod/orders-api/db`, decrypt with the orders key via Secrets Manager only | Read any other service's secrets |
 | ESO controller | Request tokens for service accounts in namespaces where a `SecretStore` exists | Has no AWS permissions of its own |
 | Rotation Lambda | Read/update the orders DB secret and read the DB master secret; reach the DB | Anything else |
 | GitHub Actions (OIDC) | Push images to the `orders-api` ECR repo, only from the `production` environment of the allowed repo | Read secrets, touch EKS, run from PRs or other branches |

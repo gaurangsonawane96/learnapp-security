@@ -12,8 +12,8 @@ resource "aws_secretsmanager_secret" "orders_db" {
   recovery_window_in_days = 30
 }
 
-# Even an admin with secretsmanager:* (like today's gha-deploy user) can't read or
-# change the value. Only the identities that need it.
+# Even a principal with broad secretsmanager and kms permissions (an account admin)
+# can't read or change the value. Only the identities that need it.
 resource "aws_secretsmanager_secret_policy" "orders_db" {
   secret_arn = aws_secretsmanager_secret.orders_db.arn
 
@@ -30,7 +30,7 @@ resource "aws_secretsmanager_secret_policy" "orders_db" {
           ArnNotLike = {
             "aws:PrincipalArn" = [
               aws_iam_role.orders_api.arn,
-              local.rotation_role_arn_like,
+              data.aws_lambda_function.rotation.role,
               var.break_glass_role_arn,
             ]
           }
@@ -46,7 +46,7 @@ resource "aws_secretsmanager_secret_policy" "orders_db" {
         Condition = {
           ArnNotLike = {
             "aws:PrincipalArn" = [
-              local.rotation_role_arn_like,
+              data.aws_lambda_function.rotation.role,
               var.break_glass_role_arn,
             ]
           }

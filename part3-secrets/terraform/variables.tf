@@ -45,7 +45,7 @@ variable "service_account" {
 }
 
 variable "github_environment" {
-  description = "GitHub environment allowed to push images (has required reviewers)"
+  description = "GitHub environment allowed to push images (deployment branch policy: main only)"
   type        = string
   default     = "production"
 }

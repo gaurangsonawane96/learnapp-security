@@ -33,7 +33,7 @@ Attacker with write access to any branch (or a malicious PR workflow change) →
 -          }
 +            "token.actions.githubusercontent.com:sub" = "repo:${local.github_repo}:environment:production"
 ```
-(moved into the existing `StringEquals` block; the `production` environment has required reviewers and is limited to `main`)
+(moved into the existing `StringEquals` block; the `production` environment is limited to `main` by a deployment branch policy)
 
 ### 4. One cluster-wide store with one identity
 `k8s/external-secrets.yaml:3-15`: `ClusterSecretStore` authenticating as `external-secrets/external-secrets`. The Terraform defines no role for that service account; it only "works" because of 1 (the ESO service account can assume `orders-api-irsa`). Result: **anyone who can create an `ExternalSecret` in any namespace** can reference this store and pull any `prod/*` secret into their namespace.
@@ -53,7 +53,7 @@ Fix: multi-user (alternating users) rotation; ESO refresh 5 min; `DB_USER` from 
 `ROTATION.md:3` enables rotation, but `terraform/main.tf` has no rotation Lambda and no `aws_secretsmanager_secret_rotation`. Merging this as "the starting point" ships a secret that never rotates.
 
 ### 9. Key policy gives decrypt to the whole account
-`terraform/main.tf:19-24`: the only statement is `root` → `kms:*`. That is the AWS default and not wrong on its own, but it means any IAM policy in the account with `kms:Decrypt` on `*` can use this key – e.g. a role like today's `gha-deploy` (`secretsmanager:*` on `*`). For a design sold as least privilege, I block it.
+`terraform/main.tf:19-24`: the only statement is `root` → `kms:*`. That is the AWS default and not wrong on its own, but it means any principal in the account whose IAM policy allows `kms:Decrypt` on `*` (plus `secretsmanager:GetSecretValue`) can read the secret – the key policy adds no limit of its own. For a design sold as least privilege, I block it.
 Fix: key admin role without decrypt; decrypt only for named roles with `kms:ViaService = secretsmanager` and the `SecretARN` encryption context (`terraform/kms.tf` in my version).
 
 ## Should fix, not blocking
@@ -61,7 +61,7 @@ Fix: key admin role without decrypt; decrypt only for named roles with `kms:ViaS
 - `k8s/external-secrets.yaml:2,17`: `external-secrets.io/v1beta1` is deprecated; use `v1` (ESO ≥ 0.17).
 - `terraform/main.tf:68-70`: `kms:Decrypt` without `kms:ViaService` – the role can call KMS directly, not only through Secrets Manager.
 - `terraform/main.tf:4-7`: account ID and issuer hard-coded in `locals`; the repo already has variables for them.
-- `terraform/main.tf:29-32`: no secret resource policy – an admin with `secretsmanager:*` can still read it.
+- `terraform/main.tf:29-32`: no secret resource policy – any admin with broad Secrets Manager and KMS permissions can still read it.
 
 ## Looks suspicious, but is fine
 
