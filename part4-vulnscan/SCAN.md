@@ -58,16 +58,16 @@ Not looked at: the built image (no Docker), runtime behaviour beyond the YAML ch
 
 **Fix 1 – CI → AWS admin**
 
-- `ci.yml`: `pull_request` instead of `pull_request_target`; no AWS credentials step and no `id-token` (tests don't need AWS); actions pinned to SHAs; Python pinned.
+- `ci.yml`: `pull_request` instead of `pull_request_target`; no AWS credentials step and no `id-token` (tests don't need AWS); actions pinned to SHAs; tests run in the `python:3.8` container, the same Python as the Dockerfile.
 - `infra/main.tf`: trust requires `aud = sts.amazonaws.com` and `sub = repo:learnapp/quote-service:ref:refs/heads/main` exactly; the `Action "*"` policy is removed (CI needs no AWS access yet).
 - Checked: `terraform validate` and `fmt -check` pass; the workflow no longer has a credentials step, so a PR can't get a token.
 - Also needed: CloudTrail search for `AssumeRoleWithWebIdentity` on `quote-service-ci` since the role was created, to see if any PR already used it.
 
 **Fix 2 – YAML RCE**
 
-- `app.py`: `yaml.safe_load`, `YAMLError` → 400, items must be mappings. `requirements.txt`: PyYAML 6.0.5.
+- `app.py`: `yaml.safe_load`, `YAMLError` → 400, items must be mappings. `requirements.txt`: PyYAML 6.0.2 – the newest that still supports Python 3.8 (6.0.5 needs ≥ 3.10 and would break the `python:3.8` image build). Checked with `pip download -r requirements.txt --python-version 3.8 --platform manylinux2014_x86_64 --only-binary=:all:`.
 - New tests: a normal import works; the CVE-2020-14343 payload (`eval` that creates a file) is refused **and the file is not created**.
-- Checked: on the fix branch 6/6 tests pass. The same new test against the **old** `app.py` + PyYAML 5.3.1 fails with `payload code ran on the server` – so the test really detects the bug.
+- Checked: on the fix branch 6/6 tests pass (PyYAML 6.0.2). The same new test against the **old** `app.py` + PyYAML 5.3.1 fails with `payload code ran on the server` – so the test really detects the bug. Not checked: running the tests on Python 3.8 itself (no Docker locally); the PR's CI job does that.
 
 **#2, the leaked key – order:** (1) find the owner and deactivate the key in IAM today; (2) CloudTrail search for its access key ID since 9 Nov (first commit) – treat any use from unknown IPs as an incident; (3) move the export job to an IAM role (the `config.py` comment already says it should); (4) delete the key; (5) only then clean history (`git filter-repo`) and add `.dockerignore` – cleaning history first would hide nothing, the key is already copied wherever the repo was cloned.
 
