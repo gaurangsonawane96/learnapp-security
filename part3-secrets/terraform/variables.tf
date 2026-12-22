@@ -25,7 +25,51 @@ variable "github_repo" {
   default = "learnapp/platform-gitops"
 }
 
-variable "rds_instance_identifier" {
+# Was rds_instance_identifier. The app connects to orders-db.cluster-xyz..., which is an
+# Aurora cluster endpoint, so this is treated as an Aurora cluster (FINDINGS.md).
+variable "rds_cluster_identifier" {
   type    = string
   default = "orders-db"
+}
+
+variable "namespace" {
+  description = "Kubernetes namespace of orders-api"
+  type        = string
+  default     = "orders"
+}
+
+variable "service_account" {
+  description = "Kubernetes service account of orders-api (also used by its SecretStore)"
+  type        = string
+  default     = "orders-api"
+}
+
+variable "github_environment" {
+  description = "GitHub environment allowed to push images (has required reviewers)"
+  type        = string
+  default     = "production"
+}
+
+variable "key_admin_role_arn" {
+  description = "Role that runs Terraform. Manages the KMS key but can't decrypt with it."
+  type        = string
+  default     = "arn:aws:iam::111122223333:role/platform-terraform"
+}
+
+variable "break_glass_role_arn" {
+  description = "Emergency role (MFA, alerted on use). Only human path to read the secret."
+  type        = string
+  default     = "arn:aws:iam::111122223333:role/break-glass"
+}
+
+variable "db_subnet_ids" {
+  description = "Private subnets the rotation Lambda runs in (must reach the DB and Secrets Manager)"
+  type        = list(string)
+  default     = ["subnet-0aaa1111bbbb2222c", "subnet-0ddd3333eeee4444f"]
+}
+
+variable "rotation_lambda_sg_id" {
+  description = "Security group for the rotation Lambda, allowed to 5432 on the DB"
+  type        = string
+  default     = "sg-0123456789abcdef0"
 }
