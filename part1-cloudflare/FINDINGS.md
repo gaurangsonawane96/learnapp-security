@@ -57,7 +57,7 @@ jq -r 'select(.path|test("cache.php")) | [.ts,.clientIP,.clientASN,.method,.quer
 
 **What:** leaked username/password pairs tried against `/api/v1/auth/login`.
 
-**Evidence:** 900 requests on 10 Jul 13:00–14:06, 60 IPs, all ASN 64501 but spread over BR, ID, IN, TR, US. Same short fake UA `Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/109.0` (a real Chrome UA includes `AppleWebKit … Safari`). 896 × 401, **4 × 200 "login success"** (198.51.100.102, .138, .139, .140).
+**Evidence:** 900 requests on 10 Jul 13:00–14:06, 60 IPs, all ASN 64501 but spread over BR, ID, IN, TR, US. Same UA `Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/109.0` on all 900 (an old Chrome version, and the only client sending it). 896 × 401, **4 × 200 "login success"** (198.51.100.102, .138, .139, .140).
 
 ```bash
 jq -r 'select(.path=="/api/v1/auth/login") | [.userAgent[0:28], .status, .responseNote] | @tsv' http-requests.jsonl | sort | uniq -c | sort -rn
@@ -160,6 +160,58 @@ jq -r 'select(.userAgent|test("zgrab")) | [.path, .securityAction, .status] | @t
 **Why Low:** routine internet scanning, every request blocked.
 
 ---
+
+## Task 2 – WAF changes (zone.tf)
+
+18 → 13 custom rules, 1 → 2 rate limit rules. Rule numbers below are the old ones.
+
+| Old rule | Change | Why |
+|---|---|---|
+| #2 Skip WAF for API | **Removed** | It turned off the managed ruleset for `/api/`, which is how the SQLi in #3 got through. If the managed rules block real API calls, skip that one managed rule ID, not the whole ruleset. |
+| #3 Block xmlrpc | Re-enabled | 150 multicall requests ≈ 75k password guesses (#5). Marketing to confirm which plugin needs it; if one does, allow only the office range. |
+| #4 Scripted clients | Rewritten, #16 merged in | okhttp no longer blocked on `/api/v1/media/download` (fixes #6); `python-httpx` added (#4). |
+| #8 wp-config | Merged into #7 | Same purpose (sensitive files), saves a slot. |
+| #10, #11, #12 IOC lists | Merged into one rule, same IPs | No hits in the log. Kept for now; SOC/admin reviews the list every 3–6 months and drops stale IPs (IPs get reassigned). |
+| #13 wp-login challenge | Removed `method eq "GET"` | All the password guesses are POSTs. A real user loads the login page (GET), passes the challenge and gets a cookie, so their POST still works. |
+| #16 Empty UA | Merged into #4 | Same purpose. |
+| #17 Temp scraper ASN | **Removed** | Disabled since April but still used a slot. |
+| #18 PHP outside WordPress | Extended | Also blocks `.php` under `/blog/wp-content/uploads/` (web shell, #1). Uses `lower()` so `.PHP` doesn't get around it. |
+| new | Block ASNs 64500–64504 | Each of these sent only attack traffic in the log (#1–#5). Block, not challenge: the apps can't solve a challenge. Temporary, review by 15 Aug. |
+| Login rate limit | 30 → 100 per 60 s | The school NAT hit 429 (#7). Doesn't weaken anything real: the stuffing in #2 ran at ~15/hour per IP and was never caught by it. |
+| new rate limit | Vouchers 5 per 60 s | See Task 3. |
+
+Kept as is: #1, #5, #6, #9, #14, #15. Note on #6: it never fired in the log; I need to confirm `cf.threat_score` is still populated by Cloudflare before relying on it.
+
+Checked with `terraform fmt -check` and `terraform validate` (cloudflare provider 4.52.12). `validate` doesn't check the rule expressions themselves.
+
+### Replay test
+
+`replay_rules.py` applies the new rules (hand-translated from zone.tf) to every request in the log, in time order, and reports the new outcome per pattern.
+
+```bash
+python3 -I replay_rules.py http-requests.jsonl                     # all rules
+python3 -I replay_rules.py http-requests.jsonl --without-asn-rule  # as if the attacker changes network
+```
+
+| Pattern | All rules | Without the ASN rule |
+|---|---|---|
+| 1 web shell | blocked 16/16 | blocked 16/16 (rule 13) |
+| 2 credential stuffing | blocked 900/900 | **allowed 900/900** |
+| 3 SQLi / Log4Shell | blocked 46/46 | managed ruleset 46/46 (36 expected, 10 seen in the log) |
+| 4 voucher brute force | blocked 640/640 | blocked 640/640 (rule 4, UA) |
+| 5 WP password guessing | blocked 422/422 | challenged 272, blocked 150 |
+| 6 Android downloader (legit) | allowed 85/85 | allowed 85/85 |
+| 7 school NAT (legit) | allowed 44/44 | allowed 44/44 |
+| 8 scanners | blocked 30/30 | blocked 30/30 |
+| everything else (legit) | allowed 520/520 | allowed 520/520 |
+
+What this tells me:
+
+- No legitimate request in the sample is blocked by the new rules.
+- The ASN rule hides how the other rules behave, so the second run matters more.
+- **Credential stuffing is only stopped by the ASN block.** Spread over 60 IPs at ~15 requests/hour each, it looks like normal logins; the Pro plan has no bot score and rate limits only count per IP, and the API can't use challenges (the apps can't solve them). The lasting fix is in the app: per-account throttling, breached-password checks, MFA (see #2).
+- Vouchers without the ASN rule are only stopped by the UA match, which the attacker can change in one line. The voucher rate limit is the backup, and the app fix is the real one.
+- Limits of the test: the rules are re-implemented in Python, the managed ruleset is assumed from the log, and the log is sampled so rate limits barely trigger.
 
 ## Task 3 – Rate limiting gap
 

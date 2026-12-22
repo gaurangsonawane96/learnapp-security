@@ -1,0 +1,12 @@
+# AI usage
+
+Tool: Claude (Claude Code, desktop app). I used it as a pair: it ran queries and drafted, I checked the results against the data and made the decisions (severities, which rules to keep, thresholds).
+
+## Where it was wrong and how I caught it
+
+_Draft – notes kept while working, tidy up at the end._
+
+1. **Part 1, Task 4 – made-up Cloudflare feature.** The first draft suggested "Cloudflare log field redaction" to strip the token from logs. That isn't a feature in that form. Replaced with what exists: a response header Transform Rule for `Referrer-Policy` and choosing which fields Logpush exports.
+2. **Part 1, finding #2 – claim not true for this data.** The draft said the stuffing UA was fake because "a real Chrome UA includes `AppleWebKit … Safari`". True in real life, but no UA in this log has `AppleWebKit` (`grep -c AppleWebKit http-requests.jsonl` → 0), legit browsers included. Removed the claim; the evidence is now "only client sending Chrome/109".
+3. **Part 1, replay test – a test that proved too little.** The first replay of the new rules showed every attack blocked, but all of them were blocked by one rule (the new ASN block). Added `--without-asn-rule` to the script: with it, the durable rules still stop #1, #3, #4, #5, but credential stuffing (#2) is not stopped by anything else. That gap is now written down in FINDINGS.md.
+4. **Part 1, replay script bug.** The first version counted the 10 SQLi requests on `/blog/` as "allow" because it ignored that the managed ruleset had already blocked them in the original log. Fixed and re-run.
