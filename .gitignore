@@ -1,0 +1,13 @@
+# Provided data and reference material: must not be committed (assignment rule 5)
+*.jsonl
+*.bundle
+leaked-commit.diff
+platform-gitops/
+ai-draft/
+quote-service/
+
+# Terraform local state and caches
+.terraform/
+*.tfstate
+*.tfstate.*
+crash.log
