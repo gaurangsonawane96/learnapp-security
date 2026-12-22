@@ -4,13 +4,13 @@ All five parts are done. Everything is fictional; nothing was applied to a real 
 
 ## Where to look first
 
-1. `part1-cloudflare/FINDINGS.md` – the request logs show the blog server is already compromised (web shell, DB password and AWS keys read), 4 accounts taken over, SQLi reaching the DB.
+1. `part1-cloudflare/FINDINGS.md` – the request logs show the blog server is already compromised (web shell, DB password and AWS keys read), 4 attacker logins succeeded, SQLi reaching the DB.
 2. `part2-incident/INCIDENT.md` – the leaked key was used 7 minutes after the push and user exports are still being taken every night; containment without stopping the job.
 3. `part3-secrets/terraform/` – the key policy and trust policies, with a comment on every condition.
 
 ## What I did
 
-**Part 1 – Cloudflare.** `jq` log analysis (queries in FINDINGS.md); `zone.tf` 18 → 13 rules plus a voucher rate limit. `replay_rules.py` replays the new rules against the log, also without the attacker-ASN rule – showing credential stuffing needs an app-side fix. Origins locked to Cloudflare (IP ranges + secret header); admin and blog behind Tunnel + Access.
+**Part 1 – Cloudflare.** `jq` log analysis (queries in FINDINGS.md); `zone.tf` 18 → 14 rules plus a voucher rate limit. `replay_rules.py` replays the new rules against the log, also without the attacker-ASN rule – showing credential stuffing needs an app-side fix. Origins locked to Cloudflare (IP ranges + secret header); admin and blog behind Tunnel + Access.
 
 **Part 2 – Leaked key.** Timeline, containment that cuts the attacker with an IP-conditioned Deny before touching the job's key, and `detection.sql`, tested hourly over the export (`detection-test.sh`).
 
@@ -45,4 +45,4 @@ The provided logs, `leaked-commit.diff`, `platform-gitops/`, `ai-draft/`, the bu
 
 ## AI
 
-See `AI-USAGE.md`, including the 12 places where the AI was wrong and how I caught each one.
+See `AI-USAGE.md`, including the places where the AI was wrong, how each was caught, and what an independent review found after I thought I was done.
