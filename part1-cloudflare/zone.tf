@@ -1,5 +1,5 @@
 # Cloudflare config for zone learnapp.example (fictional).
-# Plan: Pro. Max 20 custom WAF rules (13 used), max 2 rate limiting rules (2 used, IP counting only).
+# Plan: Pro. Max 20 custom WAF rules (14 used), max 2 rate limiting rules (2 used, IP counting only).
 # Changes and removed rules are explained in FINDINGS.md ("Task 2").
 
 terraform {
@@ -39,7 +39,23 @@ resource "cloudflare_ruleset" "custom_waf" {
     enabled = true
   }
 
-  # 2 (new) Networks that sent only attack traffic in 7-13 Jul 2026 logs (findings #1-#5).
+  # 2 (was #2, narrowed) The old rule also skipped the managed rules for /api/, which let
+  # the SQLi in finding #3 through. Super Bot Fight Mode stays skipped for /api/: the
+  # mobile apps are automated clients and can't solve its challenges.
+  rules {
+    description = "Skip Super Bot Fight Mode for API (managed rules now apply)"
+    expression  = "(starts_with(http.request.uri.path, \"/api/\"))"
+    action      = "skip"
+    action_parameters {
+      phases = ["http_request_sbfm"]
+    }
+    logging {
+      enabled = true
+    }
+    enabled = true
+  }
+
+  # 2b (new) Networks that sent only attack traffic in 7-13 Jul 2026 logs (findings #1-#5).
   # Temporary: review by 2026-08-15 and remove if quiet.
   rules {
     description = "Block attacker ASNs 2026-07 (review 2026-08-15)"
@@ -139,7 +155,7 @@ resource "cloudflare_ruleset" "custom_waf" {
     enabled     = true
   }
 
-  # Removed: #2 "Skip WAF for API" (let SQLi through, finding #3), #17 (disabled, still used a slot).
+  # Removed: #17 (disabled, still used a slot). Old #2 narrowed (see rule 2 above).
 }
 
 resource "cloudflare_ruleset" "rate_limit" {

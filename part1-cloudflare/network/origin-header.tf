@@ -9,9 +9,11 @@ resource "cloudflare_ruleset" "origin_header" {
   kind        = "zone"
   phase       = "http_request_late_transform"
 
+  # admin is included while it still shares the ALB (until it moves to the tunnel in
+  # rollout phase 3); without it, enforcing the header would lock support staff out.
   rules {
-    description = "Set X-Origin-Verify for api"
-    expression  = "(http.host eq \"api.learnapp.example\")"
+    description = "Set X-Origin-Verify for hosts behind the public ALB"
+    expression  = "(http.host in {\"api.learnapp.example\" \"admin.learnapp.example\"})"
     action      = "rewrite"
     action_parameters {
       headers {

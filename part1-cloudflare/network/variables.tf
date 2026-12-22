@@ -24,13 +24,13 @@ variable "account_id" {
 variable "alb_https_listener_arn" {
   type        = string
   description = "HTTPS listener of the public ALB. Its default action must be a fixed 403."
-  default     = "arn:aws:elasticloadbalancing:eu-central-1:111122223333:listener/app/k8s-public-ingress/0123456789abcdef/0123456789abcdef"
+  default     = "arn:aws:elasticloadbalancing:eu-west-1:111122223333:listener/app/k8s-public-ingress/0123456789abcdef/0123456789abcdef"
 }
 
 variable "ingress_target_group_arn" {
   type        = string
   description = "Target group of ingress-nginx behind the public ALB"
-  default     = "arn:aws:elasticloadbalancing:eu-central-1:111122223333:targetgroup/k8s-ingress-nginx/0123456789abcdef"
+  default     = "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/k8s-ingress-nginx/0123456789abcdef"
 }
 
 # Set only at first creation. After that the rotation job owns the value

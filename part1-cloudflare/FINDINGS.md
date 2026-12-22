@@ -5,7 +5,7 @@
 The WAF stops the noise but not the attacks that matter. In the 7-day sample:
 
 - the WordPress blog server is **already compromised** (web shell, DB password and AWS keys read)
-- **4 customer accounts** were taken over by credential stuffing
+- **4 attacker logins succeeded** in credential stuffing (the log has no usernames, so up to 4 customer accounts)
 - SQL injection reaches the database through `/api/v1/search`, because rule #2 turns off the managed rules for `/api/`
 - **130 valid voucher codes** were brute-forced from one IP
 - our own rules block real users (Android media downloads, a school behind NAT)
@@ -67,7 +67,7 @@ jq -r 'select(.userAgent|test("Chrome/109")) | .clientIP' http-requests.jsonl | 
 
 **Stopped?** No. The busiest IP sent 15 attempts in the whole hour; the login rate limit is 30/min per IP. Spreading over 60 IPs keeps each one far below it.
 
-**Why High:** 4 customer accounts were logged into by the attacker and nothing triggered.
+**Why High:** 4 attacker logins succeeded (likely 4 customer accounts – the log has no usernames) and nothing triggered.
 
 **Beyond the WAF:** find the 4 accounts from the app logs (time + IP), revoke their sessions and force a password reset, tell the users. Add breached-password checks and per-account lockout/backoff in the app, and offer MFA.
 
@@ -163,11 +163,11 @@ jq -r 'select(.userAgent|test("zgrab")) | [.path, .securityAction, .status] | @t
 
 ## Task 2 – WAF changes (zone.tf)
 
-18 → 13 custom rules, 1 → 2 rate limit rules. Rule numbers below are the old ones.
+18 → 14 custom rules, 1 → 2 rate limit rules. Rule numbers below are the old ones.
 
 | Old rule | Change | Why |
 |---|---|---|
-| #2 Skip WAF for API | **Removed** | It turned off the managed ruleset for `/api/`, which is how the SQLi in #3 got through. If the managed rules block real API calls, skip that one managed rule ID, not the whole ruleset. |
+| #2 Skip WAF for API | **Narrowed** | It skipped the managed ruleset for `/api/`, which is how the SQLi in #3 got through; that part is removed. It also skipped Super Bot Fight Mode – kept, because the mobile apps are automated clients and can't solve its challenges. If a managed rule blocks real API calls, skip that one rule ID, not the whole ruleset. |
 | #3 Block xmlrpc | Re-enabled | 150 multicall requests ≈ 75k password guesses (#5). Marketing to confirm which plugin needs it; if one does, allow only the office range. |
 | #4 Scripted clients | Rewritten, #16 merged in | okhttp no longer blocked on `/api/v1/media/download` (fixes #6); `python-httpx` added (#4). |
 | #8 wp-config | Merged into #7 | Same purpose (sensitive files), saves a slot. |
@@ -177,7 +177,7 @@ jq -r 'select(.userAgent|test("zgrab")) | [.path, .securityAction, .status] | @t
 | #17 Temp scraper ASN | **Removed** | Disabled since April but still used a slot. |
 | #18 PHP outside WordPress | Extended | Also blocks `.php` under `/blog/wp-content/uploads/` (web shell, #1). Uses `lower()` so `.PHP` doesn't get around it. |
 | new | Block ASNs 64500–64504 | Each of these sent only attack traffic in the log (#1–#5). Block, not challenge: the apps can't solve a challenge. Temporary, review by 15 Aug. |
-| Login rate limit | 30 → 100 per 60 s | The school NAT hit 429 (#7). Doesn't weaken anything real: the stuffing in #2 ran at ~15/hour per IP and was never caught by it. |
+| Login rate limit | 30 → 100 per 60 s | The school NAT hit 429 (#7). Doesn't weaken anything real: the stuffing in #2 ran at ~15/hour per IP and was never caught by it. 100 is a first step from a *sampled* log: 40+ students behind one IP at class start can go higher, so before relying on it I'd read the real per-IP peak for 06:00–10:00 UTC from Cloudflare analytics and set the limit above it. Raising the limit can only block fewer people than today. |
 | new rate limit | Vouchers 5 per 60 s | See Task 3. |
 
 Kept as is: #1, #5, #6, #9, #14, #15. Note on #6: it never fired in the log; I need to confirm `cf.threat_score` is still populated by Cloudflare before relying on it.

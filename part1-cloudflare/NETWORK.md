@@ -20,7 +20,8 @@ Terraform: `network/` (`terraform validate` passes with aws ~> 5.0, cloudflare ~
 | 3 | QA mobile builds use the bypass on purpose | `CURRENT.md`: QA builds call the ALB hostname "to test without Cloudflare" |
 | 4 | Direct to the blog VM | `wp_blog` 80/443 from `0.0.0.0/0`, public IP `198.51.100.40` |
 | 5 | SSH to the blog VM from anywhere | `wp_blog` 22 from `0.0.0.0/0` |
-| 6 | Other DNS records (assumption, not checked) | Grey-cloud records, mail records or old DNS history can reveal origin IPs. Check before calling this done. |
+| 6 | `app.learnapp.example` static hosting (assumption, not checked) | If it's an S3 website or other public endpoint, it can be fetched directly. Lower risk (static files, no API), but lock it the same way (bucket/origin only reachable from Cloudflare). |
+| 7 | Other DNS records (assumption, not checked) | Grey-cloud records, mail records or old DNS history can reveal origin IPs. Check before calling this done. |
 
 ## Other things I would not accept
 
@@ -28,7 +29,7 @@ Terraform: `network/` (`terraform validate` passes with aws ~> 5.0, cloudflare ~
 |---|---|
 | Admin tool on the public ALB, local accounts, no MFA | 12 support staff, mostly from home. One guessed or reused password = access to the customer admin tool, from anywhere. |
 | SSL mode Full, not Full (strict) | Cloudflare encrypts to the origin but doesn't check its certificate. Anything in between can pose as the origin (and would see the secret header). |
-| Unrestricted egress on both SGs | A compromised host (the blog already is) can download tools and connect anywhere. No evidence in the logs that it did, but nothing stops it. |
+| Unrestricted egress on both SGs | A compromised host (the blog already is) can download tools and connect anywhere. No evidence in the logs that it did, but nothing stops it. My SGs narrow it (ALB → VPC only; blog → 7844 and 443 only), but 443 to anywhere remains for updates – closing that needs an egress proxy with a domain allowlist, which I left for later. |
 | Admin and public API share one ALB | A mistake on one (listener rule, SG, certificate) affects both. |
 
 ## Target design

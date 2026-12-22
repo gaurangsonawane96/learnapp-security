@@ -11,7 +11,7 @@ resource "aws_security_group" "alb_public" {
   vpc_id      = var.vpc_id
 
   # Was 0.0.0.0/0. Only Cloudflare can connect now. The X-Origin-Verify header
-  # check on the listener (alb-origin-check.tf) proves it is OUR zone.
+  # check on the listener (origin-header.tf) proves it is OUR zone.
   ingress {
     description      = "HTTPS from Cloudflare edge"
     from_port        = 443

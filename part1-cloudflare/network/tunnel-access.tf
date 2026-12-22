@@ -79,6 +79,7 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "blog" {
       hostname = "www.learnapp.example"
       path     = "^/blog/"
       service  = "http://localhost:80" # cloudflared runs on the VM itself
+      # Assumption (CONTEXT): www only serves /blog/*. Anything else gets the 404 below.
     }
     ingress_rule {
       service = "http_status:404"
@@ -108,6 +109,30 @@ resource "cloudflare_zero_trust_access_application" "blog_admin" {
   }
   destinations {
     uri = "www.learnapp.example/blog/wp-login.php"
+  }
+}
+
+# Public WordPress plugins call /blog/wp-admin/admin-ajax.php from visitors' browsers.
+# A more specific Access app with a bypass policy keeps that working.
+resource "cloudflare_zero_trust_access_application" "blog_admin_ajax" {
+  zone_id = var.zone_id
+  name    = "wordpress-admin-ajax"
+  type    = "self_hosted"
+
+  destinations {
+    uri = "www.learnapp.example/blog/wp-admin/admin-ajax.php"
+  }
+}
+
+resource "cloudflare_zero_trust_access_policy" "blog_admin_ajax_bypass" {
+  zone_id        = var.zone_id
+  application_id = cloudflare_zero_trust_access_application.blog_admin_ajax.id
+  name           = "Public AJAX for blog plugins"
+  precedence     = 1
+  decision       = "bypass"
+
+  include {
+    everyone = true
   }
 }
 
