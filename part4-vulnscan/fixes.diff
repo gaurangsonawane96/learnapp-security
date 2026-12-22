@@ -1,0 +1,140 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 1b2fa7a..057419a 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -1,21 +1,21 @@
+ name: ci
+ on:
+-  pull_request_target:
++  # Was pull_request_target + checkout of the PR head: fork PRs ran their own code
++  # with an OIDC token for an admin role. pull_request runs untrusted code without
++  # secrets or id-token.
++  pull_request:
+     branches: [main]
+ 
+ permissions:
+-  id-token: write
+   contents: read
+ 
+ jobs:
+   test:
+     runs-on: ubuntu-latest
+     steps:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
++      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+         with:
+-          ref: ${{ github.event.pull_request.head.sha }}
+-      - uses: aws-actions/configure-aws-credentials@v4
+-        with:
+-          role-to-assume: arn:aws:iam::111122223333:role/quote-service-ci
+-          aws-region: eu-west-1
++          python-version: "3.12"
++      # Tests don't need AWS, so no credentials step.
+       - run: pip install -r requirements-dev.txt && pytest
+diff --git a/app.py b/app.py
+index c2945ee..b56b4cb 100644
+--- a/app.py
++++ b/app.py
+@@ -84,9 +84,14 @@ def search_quotes():
+ @app.post("/api/quotes/import")
+ def import_quotes():
+     """Bulk import from a YAML document: a list of {author, text}."""
+-    items = yaml.load(request.get_data(), Loader=yaml.FullLoader)
+-    if not isinstance(items, list):
+-        return jsonify(error="expected a YAML list"), 400
++    # safe_load builds only plain data (lists, dicts, strings, numbers). FullLoader on
++    # PyYAML < 5.4 can construct Python objects from tags -> remote code execution.
++    try:
++        items = yaml.safe_load(request.get_data())
++    except yaml.YAMLError:
++        return jsonify(error="invalid YAML"), 400
++    if not isinstance(items, list) or not all(isinstance(i, dict) for i in items):
++        return jsonify(error="expected a YAML list of {author, text}"), 400
+     db = get_db()
+     for item in items:
+         db.execute(
+diff --git a/infra/main.tf b/infra/main.tf
+index 80aa600..002bfc4 100644
+--- a/infra/main.tf
++++ b/infra/main.tf
+@@ -105,9 +105,17 @@ data "aws_iam_policy_document" "ci_trust" {
+     }
+ 
+     condition {
+-      test     = "StringLike"
++      test     = "StringEquals"
++      variable = "token.actions.githubusercontent.com:aud"
++      values   = ["sts.amazonaws.com"]
++    }
++
++    # Was StringLike "repo:learnapp/*": any repo in the org, any branch, any PR.
++    # Only workflows on main of this repo.
++    condition {
++      test     = "StringEquals"
+       variable = "token.actions.githubusercontent.com:sub"
+-      values   = ["repo:learnapp/*"]
++      values   = ["repo:learnapp/quote-service:ref:refs/heads/main"]
+     }
+   }
+ }
+@@ -117,15 +125,5 @@ resource "aws_iam_role" "ci" {
+   assume_role_policy = data.aws_iam_policy_document.ci_trust.json
+ }
+ 
+-resource "aws_iam_role_policy" "ci" {
+-  name = "quote-service-ci"
+-  role = aws_iam_role.ci.id
+-  policy = jsonencode({
+-    Version = "2012-10-17"
+-    Statement = [{
+-      Effect   = "Allow"
+-      Action   = "*"
+-      Resource = "*"
+-    }]
+-  })
+-}
++# The Action "*" / Resource "*" policy is removed. CI only runs pytest and needs no
++# AWS access. Add the specific actions (e.g. ECR push to one repo) when it does.
+diff --git a/requirements.txt b/requirements.txt
+index 0244653..f558814 100644
+--- a/requirements.txt
++++ b/requirements.txt
+@@ -1,5 +1,5 @@
+ Flask==3.0.3
+ Werkzeug==3.0.6
+ gunicorn==23.0.0
+-PyYAML==5.3.1
++PyYAML==6.0.5
+ paramiko==2.4.0
+diff --git a/tests/test_app.py b/tests/test_app.py
+index b3be374..c739ff6 100644
+--- a/tests/test_app.py
++++ b/tests/test_app.py
+@@ -28,6 +28,26 @@ def test_search(client):
+     assert rows[0]["author"] == "Alan Turing"
+ 
+ 
++def test_import_plain_yaml(client):
++    body = "- {author: Edsger Dijkstra, text: Simplicity is prerequisite for reliability.}\n"
++    resp = client.post("/api/quotes/import", data=body)
++    assert resp.status_code == 201
++    assert len(client.get("/api/quotes").get_json()) == 4
++
++
++def test_import_rejects_python_tags(client, tmp_path):
++    # CVE-2020-14343: with yaml.load(FullLoader) on PyYAML 5.3.1 this payload runs
++    # eval() on the server (here: it creates a file). safe_load must refuse it.
++    marker = tmp_path / "pwned"
++    body = (
++        "- !!python/object/new:tuple [!!python/object/new:map "
++        f"[!!python/name:eval , [\"open('{marker}', 'w').close()\"]]]\n"
++    )
++    resp = client.post("/api/quotes/import", data=body)
++    assert not marker.exists(), "payload code ran on the server"
++    assert resp.status_code == 400
++
++
+ def test_export_config_shape():
+     # fixture mimics the export job credentials file; values are fake and unused
+     creds = json.loads((FIXTURES / "fake_credentials.json").read_text())
