@@ -1,0 +1,63 @@
+# orders-api after the change. Differences from platform-gitops/apps/orders-api/deployment.yaml:
+# - own service account (was "default")
+# - DB_USER and DB_PASSWORD from the ESO-managed Secret "orders-db" (was a hand-made
+#   Secret, and a fixed DB_USER that would break with alternating users)
+# - Reloader restarts pods when that Secret changes, one at a time, never below 3 ready
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: orders-api
+  namespace: orders
+  annotations:
+    # Rolling restart when this Secret changes (after each rotation).
+    secret.reloader.stakater.com/reload: "orders-db"
+spec:
+  replicas: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0 # never fewer than 3 ready pods
+      maxSurge: 1 # one extra pod (20 more DB connections) during a restart
+  selector:
+    matchLabels: {app: orders-api}
+  template:
+    metadata:
+      labels: {app: orders-api}
+    spec:
+      serviceAccountName: orders-api
+      terminationGracePeriodSeconds: 60 # finish in-flight requests before the old pod stops
+      containers:
+        - name: orders-api
+          # Assumption: pin by digest in the real manifest (FINDINGS.md N); tag kept here
+          # because the digest isn't known.
+          image: 111122223333.dkr.ecr.eu-west-1.amazonaws.com/orders-api:2.41.0
+          env:
+            - name: DB_HOST
+              value: orders-db.cluster-xyz.eu-west-1.rds.amazonaws.com
+            - name: DB_USER
+              valueFrom:
+                secretKeyRef:
+                  name: orders-db
+                  key: DB_USER
+            - name: DB_PASSWORD # still read once at process start; Reloader handles changes
+              valueFrom:
+                secretKeyRef:
+                  name: orders-db
+                  key: DB_PASSWORD
+            - name: DB_POOL_SIZE
+              value: "20"
+          ports:
+            - containerPort: 8080
+          # Assumption: the app has a health endpoint that checks it can get a DB
+          # connection. A new pod only takes traffic once it really can log in.
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            periodSeconds: 5
+            failureThreshold: 3
+          # Assumption: the app doesn't write to its filesystem; if it does, add an emptyDir for /tmp.
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true

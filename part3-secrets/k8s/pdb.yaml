@@ -1,0 +1,10 @@
+# Node drains or upgrades during a rotation restart can't take more than one pod away.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: orders-api
+  namespace: orders
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels: {app: orders-api}
