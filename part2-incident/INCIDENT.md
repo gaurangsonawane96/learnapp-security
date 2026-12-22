@@ -2,7 +2,7 @@
 
 ## Summary
 
-The key pushed to a public repo on 7 Jul 09:12 was used by an attacker **7 minutes later**. They downloaded the user-account exports (name, email, country, subscription status – likely the whole user base, ~48 MB compressed per file) for **6, 7, 8 and 9 Jul**, and created a **second access key** that they still use every night after the export job runs. Attempts to get admin, create a user, change the bucket policy and start GPU instances failed because the policy is narrow. As of 9 Jul 06:00 the attacker **still has access**, through two keys. EU and UK users are affected, so legal/DPO must assess GDPR / UK GDPR notification (72 hours from awareness → **12 Jul 06:00 UTC**).
+The key pushed to a public repo on 7 Jul 09:12 was used by an attacker **7 minutes later**. They downloaded the user-account exports (name, email, country, subscription status – likely the whole user base, ~48 MB compressed per file) for **6, 7, 8 and 9 Jul**, and created a **second access key** that they still use every night after the export job runs. Attempts to get admin, create a user, change the bucket policy and start GPU instances failed because the policy is narrow. As of 9 Jul 06:00 the attacker **still has access**, through two keys. EU and UK users are affected, so legal/DPO must assess GDPR / UK GDPR notification within 72 hours of awareness. We learned on 9 Jul 06:00 (→ **12 Jul 06:00 UTC**), but GitHub's alert reached a company mailbox on 7 Jul; a regulator may count awareness from then, so treat it as **already late and notify as soon as possible**, explaining the delay.
 
 Source: `cloudtrail.jsonl` (40 events, 4 Jul – 9 Jul 06:00).
 
@@ -51,7 +51,7 @@ Job runs nightly at 02:00 from `192.0.2.200`; it must not fail. Its S3 calls sho
 6. After one successful **nightly** run on the role: **deactivate the leaked key** `AKIAIOSFODNN7EXAMPLE`. *Check before:* no use of the leaked key since step 5 except `AccessDenied` attempts from other IPs.
 7. After 7 quiet days: **delete both keys and the IAM user** `svc-report-export`. *Check before:* nothing legitimate used them in those 7 days (CloudTrail, `get-access-key-last-used`). **This is the step at which credentials are deleted.** End state: no long-lived key for this job.
 8. **Fix the causes:** remove `iam:CreateAccessKey`/`UpdateAccessKey`/`DeleteAccessKey` from the company baseline for service users (and add an SCP that denies them for `svc-*`); route GitHub secret-scanning alerts to the security on-call channel, enable push protection org-wide; remove the file from the repo and rewrite history (the key is already dead, this is hygiene); add the detection rule.
-9. **People:** legal/DPO today for the GDPR / UK GDPR assessment (deadline 12 Jul 06:00 UTC); customer comms prepared with them; account managers for the two enterprise customers; blameless review with the developer.
+9. **People:** legal/DPO today for the GDPR / UK GDPR assessment (12 Jul 06:00 UTC at the latest – possibly already late, see summary); customer comms prepared with them; account managers for the two enterprise customers; blameless review with the developer.
 
 ## 3. Detection
 
@@ -60,16 +60,16 @@ Job runs nightly at 02:00 from `192.0.2.200`; it must not fail. Its S3 calls sho
 | Run at | Key | IP | First seen |
 |---|---|---|---|
 | 4 Jul 03:00 | AKIAIOSFODNN7EXAMPLE | 192.0.2.200 | 4 Jul 02:00 (start of the export – no history; noise only on first run) |
-| **7 Jul 10:00** | AKIAIOSFODNN7EXAMPLE | 198.51.100.23 | 09:19:44 – **the attacker, 41 min after first use** |
+| **7 Jul 10:00** | AKIAIOSFODNN7EXAMPLE | 198.51.100.23 | 09:19:44 – **the attacker, 40 min after first use** |
 | 7 Jul 10:00 | AKIAIOSFODNN7EXAMPLE | 203.0.113.99 | 09:35:02 |
 | 8 Jul 04:00 | AKIAI44QH8DHBEXAMPLE | 203.0.113.201 | 03:10:05 |
 
-Hourly would have caught it on 7 Jul instead of 9 Jul, but after the key was created (09:25). Running it every 15 minutes, or an EventBridge rule on `CreateAccessKey` by a user on itself, closes that gap.
+Hourly would have caught it on 7 Jul instead of 9 Jul, but after the key was created (09:25). The rule looks back 75 minutes and the alert is deduplicated per key + IP, so events CloudTrail delivers late (5–15 min) aren't missed. Running it every 15 minutes, or an EventBridge rule on `CreateAccessKey` by a user on itself, closes that gap.
 
 ## 4. Update to my manager
 
 A prod AWS key was pushed to a public GitHub repo on 7 Jul; an attacker used it within 7 minutes and downloaded our daily user-account exports (names, emails, country, subscription status – likely all users) on 7, 8 and 9 Jul.
 Their attempts to get admin rights or start servers failed, but they created a second key and were still taking each night's export.
-Done: their access is now blocked and the job still runs; we are moving the job off keys entirely and deleting both keys within a week.
+Done: their access is now blocked without stopping the job (we confirm at tonight's 02:00 run); we are moving the job off keys entirely and deleting both keys within a week.
 Pending: account-wide check for anything else they touched, and a fix so no service user can create its own keys.
-Legal/DPO need to decide today on GDPR/UK GDPR notification (deadline 12 Jul 06:00 UTC); support, the two enterprise customers' account managers and the developer's team lead should also be informed.
+Legal/DPO need to decide today on GDPR/UK GDPR notification (12 Jul 06:00 UTC at the latest, possibly already late because the GitHub alert arrived on 7 Jul); support, the two enterprise customers' account managers and the developer's team lead should also be informed.

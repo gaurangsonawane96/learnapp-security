@@ -36,8 +36,12 @@ key_ip AS (
     AND e.source_ip NOT LIKE '%.amazonaws.com'
   GROUP BY 1, 2, 3, 4
 )
-SELECT now AS run_at, access_key_id, source_ip, first_seen, calls, substr(events,1,60) AS events
+-- 75-minute look-back (late CloudTrail delivery); dedupe: report each (key, IP) once,
+-- at the first run that saw it - as the alerting side would.
+SELECT min(now) AS run_at, access_key_id, source_ip, first_seen,
+       max(calls) AS calls, substr(max(events),1,60) AS events
 FROM key_ip
-WHERE first_seen > datetime(now, '-1 hour')
+WHERE first_seen > datetime(now, '-75 minutes')
+GROUP BY access_key_id, source_ip, first_seen
 ORDER BY run_at;
 SQL
