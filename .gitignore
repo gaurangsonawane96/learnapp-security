@@ -11,3 +11,6 @@ quote-service/
 *.tfstate
 *.tfstate.*
 crash.log
+
+# Python bytecode (from the syntax check)
+__pycache__/

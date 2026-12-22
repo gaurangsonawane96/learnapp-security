@@ -1,10 +1,15 @@
 # AI usage
 
-Tool: Claude (Claude Code, desktop app). I used it as a pair: it ran queries and drafted, I checked the results against the data and made the decisions (severities, which rules to keep, thresholds).
+Tool: Claude (Claude Code, desktop app), for all five parts and the repo setup.
+
+## How I used it
+
+- **Analysis:** it ran `jq` / SQLite / scanner commands and summarised results; I re-ran the key queries myself and checked the numbers against the files.
+- **Drafting:** it drafted Terraform, manifests and Markdown; I reviewed each file before committing, rewrote wording, and asked for explanations of anything I couldn't explain myself.
+- **Decisions were mine:** severities, which WAF rules to keep (I kept the threat-score and IOC rules it suggested removing), secret header vs mTLS, the mixed network design, rotation as a design instead of a script, Secrets Manager + per-service identity + alternating users, which two Part 4 issues to fix.
+- **Verification:** `terraform validate`/`fmt`, replaying rules and detections against the provided logs, running the Part 4 regression test against the old code, gitleaks on everything committed.
 
 ## Where it was wrong and how I caught it
-
-_Draft – notes kept while working, tidy up at the end._
 
 1. **Part 1, Task 4 – made-up Cloudflare feature.** The first draft suggested "Cloudflare log field redaction" to strip the token from logs. That isn't a feature in that form. Replaced with what exists: a response header Transform Rule for `Referrer-Policy` and choosing which fields Logpush exports.
 2. **Part 1, finding #2 – claim not true for this data.** The draft said the stuffing UA was fake because "a real Chrome UA includes `AppleWebKit … Safari`". True in real life, but no UA in this log has `AppleWebKit` (`grep -c AppleWebKit http-requests.jsonl` → 0), legit browsers included. Removed the claim; the evidence is now "only client sending Chrome/109".
