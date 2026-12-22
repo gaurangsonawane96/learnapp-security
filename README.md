@@ -45,4 +45,4 @@ The provided logs, `leaked-commit.diff`, `platform-gitops/`, `ai-draft/`, the bu
 
 ## AI
 
-See `AI-USAGE.md`, including the 11 places where the AI was wrong and how I caught each one.
+See `AI-USAGE.md`, including the 12 places where the AI was wrong and how I caught each one.
