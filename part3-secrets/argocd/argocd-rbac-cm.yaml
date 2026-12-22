@@ -1,0 +1,35 @@
+# RBAC for the orders project. Groups come from Google Workspace through SSO.
+#
+#                         staging                     production
+# orders-developers       view, sync, restart         view
+# orders-oncall           view, sync, restart         view, sync, restart
+# platform-team           admin (role:admin)          admin
+#
+# Rollback in production = "git revert" of the promotion PR (reviewed, audited).
+# Argo CD refuses a UI rollback while auto-sync is on, and selfHeal would undo it;
+# on-call may sync to apply the revert at once.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argocd-rbac-cm
+  namespace: argocd
+data:
+  policy.default: "" # no access unless a rule below grants it
+  scopes: "[groups]"
+  policy.csv: |
+    # developers
+    p, role:orders-developer, applications, get, orders/*, allow
+    p, role:orders-developer, logs, get, orders/*, allow
+    p, role:orders-developer, applications, sync, orders/*-staging, allow
+    p, role:orders-developer, applications, action/apps/Deployment/restart, orders/*-staging, allow
+
+    # on-call: developer rights plus sync/restart in production
+    p, role:orders-oncall, applications, get, orders/*, allow
+    p, role:orders-oncall, logs, get, orders/*, allow
+    p, role:orders-oncall, applications, sync, orders/*, allow
+    p, role:orders-oncall, applications, action/apps/Deployment/restart, orders/*, allow
+
+    # No create/update/delete/exec for the orders groups: changes go through Git.
+    g, orders-developers@learnapp.example, role:orders-developer
+    g, orders-oncall@learnapp.example, role:orders-oncall
+    g, platform-team@learnapp.example, role:admin

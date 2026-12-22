@@ -1,0 +1,83 @@
+# Replaces the "default" project for the orders team (FINDINGS.md L, M).
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: orders
+  namespace: argocd
+spec:
+  description: orders team (orders-api)
+
+  # Only the GitOps repo. An Application can't point at a random repo.
+  sourceRepos:
+    - https://github.com/learnapp/platform-gitops.git
+
+  # Only the orders namespace, on the two clusters (names as registered in Argo CD).
+  destinations:
+    - name: staging
+      namespace: orders
+    - name: production
+      namespace: orders
+
+  # No cluster-scoped resources: no Namespaces, ClusterRoles, ClusterSecretStores, CRDs.
+  clusterResourceWhitelist: []
+
+  # Only what a service needs. "Secret" is not in the list: secret values never come
+  # from Git; ESO creates the Secret from Secrets Manager. No Role/RoleBinding either.
+  namespaceResourceWhitelist:
+    - {group: apps, kind: Deployment}
+    - {group: "", kind: Service}
+    - {group: "", kind: ConfigMap}
+    - {group: "", kind: ServiceAccount}
+    - {group: policy, kind: PodDisruptionBudget}
+    - {group: autoscaling, kind: HorizontalPodAutoscaler}
+    - {group: networking.k8s.io, kind: NetworkPolicy}
+    - {group: external-secrets.io, kind: ExternalSecret}
+    - {group: external-secrets.io, kind: SecretStore}
+
+  orphanedResources:
+    warn: true
+
+  # No automatic syncs to production from Friday 15:00 to Monday 07:00 UTC.
+  # On-call can still sync by hand (manualSync) for a rollback.
+  syncWindows:
+    - kind: deny
+      schedule: "0 15 * * 5"
+      duration: 64h
+      applications: ["*-production"]
+      manualSync: true
+---
+# Applications for orders-api in this project. Staging follows main; production
+# follows its own overlay, changed only by a reviewed promotion PR (CODEOWNERS).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: orders-api-staging
+  namespace: argocd
+spec:
+  project: orders
+  source:
+    repoURL: https://github.com/learnapp/platform-gitops.git
+    targetRevision: main
+    path: apps/orders-api/overlays/staging
+  destination:
+    name: staging
+    namespace: orders
+  syncPolicy:
+    automated: {prune: true, selfHeal: true}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: orders-api-production
+  namespace: argocd
+spec:
+  project: orders
+  source:
+    repoURL: https://github.com/learnapp/platform-gitops.git
+    targetRevision: main
+    path: apps/orders-api/overlays/production
+  destination:
+    name: production
+    namespace: orders
+  syncPolicy:
+    automated: {prune: false, selfHeal: true} # no automatic deletes in production
